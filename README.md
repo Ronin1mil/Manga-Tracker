@@ -25,7 +25,7 @@ What runs by itself, and how often:
 
 | Job | When |
 |---|---|
-| Look for new reading in the browser | Every 5 minutes, and skipped unless the browser's history or bookmarks file changed |
+| Look for new reading in the browser | Every minute, and skipped unless the browser's history, bookmarks or synced-tabs data changed |
 | Match new series and download covers | Right after new series are found |
 | Send your changes to AniList | Immediately, ten changes per request |
 | Fetch your AniList list | Once an hour, or on Refresh |

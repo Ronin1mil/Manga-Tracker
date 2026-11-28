@@ -161,9 +161,12 @@ function phoneIssue(): string | undefined {
   if (!phones.length) {
     return 'No phone is syncing with this browser profile. On your phone, sign into the same browser account and turn on sync for History and Open Tabs.';
   }
-  const newest = phones[0];
-  if (newest.lastSeen && Date.now() - newest.lastSeen > STALE_MS) {
-    return `${newest.name} was last seen on ${new Date(newest.lastSeen).toLocaleDateString()}. The browser on this PC has to be running to receive your phone's reading — open it and leave it in the background.`;
+  // A tab used on the phone counts as seeing it too: the device record itself is only refreshed now and then.
+  const seen = (d: SyncDevice) => Math.max(d.lastSeen ?? 0, ...d.tabs.map((t) => t.lastActive ?? 0));
+  const newest = [...phones].sort((a, b) => seen(b) - seen(a))[0];
+  const at = seen(newest);
+  if (at && Date.now() - at > STALE_MS) {
+    return `${newest.name} was last seen on ${new Date(at).toLocaleDateString()}. The browser on this PC has to be running to receive your phone's reading — open it and leave it in the background.`;
   }
   return undefined;
 }
@@ -494,6 +497,23 @@ const stamp = (file: string) => {
 };
 const FULL_CHECK_MS = 30 * 60 * 1000;
 
+/** Changes whenever the browser saves news from your other devices (their open tabs, when they were last online). */
+const syncStamp = (historyPath: string) => {
+  const dir = path.join(path.dirname(historyPath), 'Sync Data', 'LevelDB');
+  try {
+    let size = 0;
+    let newest = 0;
+    for (const f of fs.readdirSync(dir)) {
+      const st = fs.statSync(path.join(dir, f));
+      size += st.size;
+      newest = Math.max(newest, st.mtimeMs);
+    }
+    return `${size}:${Math.round(newest)}`;
+  } catch {
+    return 'none';
+  }
+};
+
 /**
  * Read new reading from the browser. `quiet` is the background check: it does nothing at all
  * unless the browser's history or bookmarks file has changed (or half an hour has passed, for
@@ -507,7 +527,7 @@ async function scan(full = false, quiet = false) {
   if (scanning) return;
   const rlog = readingLog();
   const extras = (cfg.extraSources ?? []).filter((x) => x.path !== cfg.historyPath && fs.existsSync(x.path));
-  const historyStamp = [cfg.historyPath, ...extras.map((x) => x.path), ...(cfg.inboxPath ? [cfg.inboxPath] : [])].map(stamp).join('|');
+  const historyStamp = [cfg.historyPath, ...extras.map((x) => x.path), ...(cfg.inboxPath ? [cfg.inboxPath] : [])].map(stamp).join('|') + '|' + syncStamp(cfg.historyPath);
   const bookmarksStamp = `${BOOKMARKS_VERSION}:${[cfg.historyPath, ...extras.filter((x) => !isFirefox(x.path)).map((x) => x.path)].map((p) => stamp(bookmarksFile(p))).join('|')}`;
   const firstLog = !rlog.data.backfilled;
   if (quiet && !firstLog && historyStamp === cfg.historyStamp && bookmarksStamp === cfg.bookmarksStamp && Date.now() - (cfg.lastScan ?? 0) < FULL_CHECK_MS) return;
@@ -1549,14 +1569,14 @@ function background() {
 
 /**
  * The periodic checks, sized to cost next to nothing while nothing is happening:
- * - new reading: every 5 minutes, but only two file-size lookups unless the browser wrote something;
+ * - new reading: every minute, but only a few file-size lookups unless the browser wrote something;
  * - AniList: local changes go out when they are made; the list is fetched back once an hour;
  * - chapter counts: each series once a week; recommendations: once a week.
  */
 function schedule() {
   setInterval(() => {
     if (store && cfg.historyPath && store.lib.settings.trackedSites.length) void track('checking browser history', scan(false, true)).catch(report);
-  }, 5 * 60 * 1000);
+  }, 60 * 1000);
   setInterval(() => {
     if (store && getToken() && store.lib.settings.syncEnabled) void sync(true).catch(report);
   }, PULL_EVERY_MS);
@@ -1677,17 +1697,6 @@ function openBrowser(force = false): number {
   return 0;
 }
 
-/** Errors logged since the tracker was last started, newest last; for the note shown at start-up. */
-function errorsFromLastRun(): string[] {
-  try {
-    const lines = fs.readFileSync(logFile(), 'utf8').trimEnd().split('\n');
-    const from = lines.map((l) => l.includes('  started on port ')).lastIndexOf(true);
-    return lines.slice(from + 1).filter((l) => /  (error|crash): /.test(l));
-  } catch {
-    return [];
-  }
-}
-
 function main() {
   fs.mkdirSync(userData, { recursive: true });
   // Anything that goes wrong outside a request ends up in the log instead of vanishing with the hidden window.
@@ -1700,10 +1709,6 @@ function main() {
     log(`crash: ${(err as Error)?.stack ?? err}`);
   });
   if (!process.env.MANGA_TRACKER_USERDATA) upgradeAutostart();
-  const earlier = errorsFromLastRun();
-  if (earlier.length) {
-    lastError = `${earlier.length} error${earlier.length === 1 ? '' : 's'} last time the tracker ran. The latest: ${earlier[earlier.length - 1].replace(/^\S+\s+(error|crash): /, '').split('\n')[0].slice(0, 200)} (Settings → Open log for the rest.)`;
-  }
   try {
     os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); // never compete with whatever else the PC is doing
   } catch {

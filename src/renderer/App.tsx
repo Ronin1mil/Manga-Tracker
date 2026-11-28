@@ -1009,7 +1009,7 @@ function Devices({ state, call, close, openSettings }: { state: AppState; call: 
               <div>
                 <b>{d.name}</b>{' '}
                 <span className="muted">
-                  {KIND_LABEL[d.kind]}{d.model && d.kind === 'computer' && d.model !== d.name ? ` · ${d.model}` : ''} · last seen {ago(d.lastSeen)}
+                  {KIND_LABEL[d.kind]}{d.model && d.kind === 'computer' && d.model !== d.name ? ` · ${d.model}` : ''} · last seen {ago(Math.max(d.lastSeen ?? 0, ...d.tabs.map((t) => t.lastActive ?? 0)) || undefined)}
                 </span>
               </div>
               {d.tabs.length === 0 ? (

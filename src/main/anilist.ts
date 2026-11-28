@@ -61,15 +61,24 @@ async function send<T>(query: string, variables: object, token?: string, attempt
   if (resumeAt > Date.now()) await sleep(resumeAt - Date.now());
   const started = Date.now();
   const what = /^\s*(?:query|mutation)[^{]*\{\s*(?:\w+\s*:\s*)?(\w+)/.exec(query)?.[1] ?? 'request';
-  const res = await fetch(ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ query, variables }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch (err) {
+    // Right after the PC wakes up the network is often not back yet; wait a little and try again.
+    if (attempt >= 3) throw new Error('Could not reach AniList (no network connection?). It will be tried again later.');
+    log(`anilist ${what}: network not ready (${(err as Error).message}), retrying in ${5 * (attempt + 1)} s`);
+    await sleep(5000 * (attempt + 1));
+    return send(query, variables, token, attempt + 1);
+  }
   log(`anilist ${what}: HTTP ${res.status} in ${Date.now() - started} ms, rate limit ${res.headers.get('x-ratelimit-remaining') ?? '?'}/${res.headers.get('x-ratelimit-limit') ?? '?'} left`);
   if (res.status === 429 && attempt < 3) {
     const wait = Number(res.headers.get('retry-after')) || 60;
