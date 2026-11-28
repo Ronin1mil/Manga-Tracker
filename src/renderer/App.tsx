@@ -189,6 +189,7 @@ export function App() {
           >
             {lib.settings.showNsfw ? 'Hide NSFW' : `Show NSFW${state.hiddenNsfw ? ` (${state.hiddenNsfw})` : ''}`}
           </button>
+          <i className="sep" aria-hidden="true" />
           <button onClick={() => setModal('add')}>Add</button>
           <button onClick={() => call('refresh')}>Refresh</button>
           <button title="How much you read per day, week and month" onClick={() => setModal('stats')}>Stats</button>
@@ -254,12 +255,14 @@ export function App() {
                 <div className="ch">
                   <Chapters s={s} />
                   {s.lastReadAt ? <span title={`Last read ${new Date(s.lastReadAt).toLocaleString()}`}> · {shortAgo(s.lastReadAt)}</span> : null}
+                </div>
+                <div className="tags">
                   <Unread s={s} />
                   {s.status !== 'COMPLETED' && s.status !== 'DROPPED' && nextLink(s, state.deadSites).gone && (
-                    <span className="badge closed" title="The site this was read on has closed or moved. Open the series to find it somewhere else."> Site closed</span>
+                    <span className="badge closed" title="The site this was read on has closed or moved. Open the series to find it somewhere else.">Site closed</span>
                   )}
                   {isNovel(s) && <span className="badge novel" title="This is a novel, not a comic">Novel</span>}
-                  {s.needsDetails && <span className="badge" title="No source has details for this series yet"> No details</span>}
+                  {s.needsDetails && <span className="badge" title="No source has details for this series yet">No details</span>}
                 </div>
                 {percentRead(s) !== undefined ? (
                   <div className="prog" title={`${percentRead(s)}% read`}><div style={{ width: `${percentRead(s)}%` }} /></div>
@@ -363,7 +366,7 @@ function ContinueRow({ series, dead, call, open }: { series: ViewSeries[]; dead?
               >
                 <Cover s={s} />
                 <span className="title">{displayTitle(s)}</span>
-                <span className="ch">{n.gone ? 'Site closed' : `Ch. ${Math.floor(s.progress) + 1} · ${unread > 999 ? '999+' : unread} new`}</span>
+                <span className="ch">{n.gone ? 'Site closed' : <>Next: ch. {Math.floor(s.progress) + 1}<br />{unread > 999 ? '999+' : unread} new</>}</span>
               </button>
             );
           })}

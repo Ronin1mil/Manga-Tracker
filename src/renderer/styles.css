@@ -99,7 +99,10 @@ main { flex: 1; overflow-y: auto; padding: 16px; }
 
 .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
 .badge.read { color: #7fd69a; border-color: #2f5a3c; }
-.ch .badge { margin-left: 4px; }
+.badge { display: inline-block; white-space: nowrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.tags:empty { display: none; }
+.tools .sep { width: 1px; align-self: stretch; background: var(--line); margin: 2px 4px; }
 .flag { position: absolute; top: 6px; left: 6px; }
 .badge.stop { background: #5a1418; border-color: #b3373c; color: #ffd0d2; font-weight: 600; }
 .badge.hiatus { background: #3a2a10; border-color: #7a5a1c; color: #ffd58a; font-weight: 600; }
