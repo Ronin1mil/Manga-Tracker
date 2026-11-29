@@ -16,7 +16,7 @@ import {
   type Backup,
   type SiteOption,
 } from '../shared/types';
-import { bestLink, chapterUrl, hostOf, onDeadSite } from '../shared/links';
+import { bestLink, chapterUrl, hostOf, onDeadSite, searchUrl } from '../shared/links';
 import { KNOWN_SITES } from '../shared/sites';
 
 declare global {
@@ -30,7 +30,7 @@ declare global {
 }
 
 const TABS: Status[] = ['CURRENT', 'PLANNING', 'COMPLETED', 'PAUSED', 'DROPPED'];
-type Modal = 'add' | 'pending' | 'activity' | 'settings' | 'devices' | 'stats' | null;
+type Modal = 'add' | 'pending' | 'dupes' | 'activity' | 'settings' | 'devices' | 'stats' | null;
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
@@ -226,6 +226,12 @@ export function App() {
           <button className="primary" onClick={() => setModal('pending')}>Review</button>
         </div>
       )}
+      {state.duplicates.length > 0 && (
+        <div className="bar">
+          {state.duplicates.length === 1 ? '1 pair of series looks' : `${state.duplicates.length} pairs of series look`} like the same series saved twice.
+          <button className="primary" onClick={() => setModal('dupes')}>Check</button>
+        </div>
+      )}
 
       <main>
         {tab === 'CURRENT' && !query.trim() && <ContinueRow series={series} dead={state.deadSites} call={call} open={setOpenId} />}
@@ -281,6 +287,7 @@ export function App() {
       {open && <Detail key={open.id} s={open} all={everything} dead={state.deadSites} call={call} close={() => setOpenId(null)} open={setOpenId} />}
       {modal === 'add' && <Add call={call} close={() => setModal(null)} />}
       {modal === 'pending' && <Pending state={state} call={call} close={() => setModal(null)} />}
+      {modal === 'dupes' && <Duplicates state={state} all={everything} call={call} close={() => setModal(null)} />}
       {modal === 'stats' && <Stats call={call} close={() => setModal(null)} open={(id) => { setModal(null); setOpenId(id); }} />}
       {modal === 'activity' && <Activity state={state} call={call} close={() => setModal(null)} />}
       {modal === 'devices' && <Devices state={state} call={call} close={() => setModal(null)} openSettings={() => setModal('settings')} />}
@@ -955,6 +962,72 @@ function Pending({ state, call, close }: { state: AppState; call: Call; close: (
           </div>
         ))}
         {lib.pending.length > 60 && <p className="muted">…and {lib.pending.length - 60} more.</p>}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Pairs that may be one series saved twice: you look at both and say. */
+function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSeries[]; call: Call; close: () => void }) {
+  const byId = new Map(all.map((s) => [s.id, s]));
+  const pairs = state.duplicates.filter((p) => byId.has(p.a) && byId.has(p.b));
+  const dead = state.deadSites ?? [];
+  const side = (s: ViewSeries) => {
+    const name = displayTitle(s);
+    const go = (url: string) => (e: { preventDefault(): void }) => { e.preventDefault(); void call('openExternal', url); };
+    // Every place the series can be looked at: the sites you read it on (closed ones marked), then sources and a web search.
+    const sites = [...new Set([s.lastUrl, s.readAt].filter((u): u is string => !!u))];
+    const links: { label: string; url?: string; closed?: boolean }[] = [
+      ...sites.map((u) => ({ label: hostOf(u) ?? 'site', url: u, closed: onDeadSite(u, dead) })),
+      s.anilistUrl
+        ? { label: 'AniList', url: s.anilistUrl }
+        : { label: 'Search AniList', url: `https://anilist.co/search/manga?search=${encodeURIComponent(name)}` },
+      ...(s.mangaupdatesId ? [{ label: 'MangaUpdates', url: `https://www.mangaupdates.com/series/${s.mangaupdatesId.toString(36)}` }] : []),
+      ...(s.mangadexId ? [{ label: 'MangaDex', url: `https://mangadex.org/title/${s.mangadexId}` }] : []),
+      { label: 'Search web', url: searchUrl(name) },
+    ];
+    return (
+      <div className="dupSide">
+        <Cover s={s} />
+        <div>
+          <b>{displayTitle(s)}</b>
+          {s.titles.romaji && s.titles.romaji !== displayTitle(s) && <div className="muted">{s.titles.romaji}</div>}
+          <div className="muted">
+            {[STATUS_LABEL[s.status], `ch. ${s.progress}`, (s.totalChapters ?? s.latestChapter) && `of ${s.totalChapters ?? s.latestChapter}`, s.origin === 'bookmark' && 'bookmark only', s.needsDetails && 'no details'].filter(Boolean).join(' · ')}
+          </div>
+          <div className="dupLinks">
+            {links.map((l) => l.closed
+              ? <span key={l.label} className="closedLink" title="This site has closed or moved; the link no longer works">{l.label} (closed)</span>
+              : <a key={l.label} href={l.url} onClick={go(l.url!)}>{l.label}</a>)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+  return (
+    <Sheet title={`Possible duplicates (${pairs.length})`} close={close} wide>
+      <p className="muted">
+        Each pair has the same cover, points at the same entry on a source, or has names at least 75% alike. Open the links to
+        compare. <b>Same series</b> merges them into one entry, keeping the details from AniList and the higher chapter. <b>Not the same</b> stops
+        this pair from being suggested again.
+      </p>
+      {pairs.length === 0 && <p>Nothing left to check.</p>}
+      <div className="pending">
+        {pairs.slice(0, 40).map((p) => {
+          const a = byId.get(p.a)!;
+          const b = byId.get(p.b)!;
+          return (
+            <div key={`${p.a}|${p.b}`} className="dupPair">
+              <div className="dupWhy">{p.why.join(' · ')}</div>
+              <div className="dupSides">{side(a)}{side(b)}</div>
+              <div className="row">
+                <button className="primary" onClick={() => call('mergeSeries', p.a, p.b, {})}>Same series — merge</button>
+                <button onClick={() => call('notDuplicate', p.a, p.b)}>Not the same</button>
+              </div>
+            </div>
+          );
+        })}
+        {pairs.length > 40 && <p className="muted">…and {pairs.length - 40} more.</p>}
       </div>
     </Sheet>
   );

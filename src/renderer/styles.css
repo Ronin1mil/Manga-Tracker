@@ -173,3 +173,15 @@ ol.steps button { padding: 2px 8px; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 .bar > span:first-child { align-items: center; gap: 8px; }
 .working { position: fixed; left: 12px; bottom: 12px; z-index: 50; display: flex; align-items: center; gap: 8px; max-width: 60vw; padding: 6px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; font-size: 12px; color: var(--muted); box-shadow: 0 2px 10px #0008; pointer-events: none; }
+
+/* Possible duplicates */
+.dupPair { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.dupWhy { font-size: 12px; color: var(--accent); margin-bottom: 8px; }
+.dupSides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.dupSide { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
+.dupSide .cover { width: 64px; flex: none; }
+.dupSide > div { min-width: 0; overflow-wrap: anywhere; }
+.dupLinks { display: flex; gap: 10px; margin-top: 4px; font-size: 13px; }
+@media (max-width: 560px) { .dupSides { grid-template-columns: 1fr; } }
+.dupLinks { flex-wrap: wrap; }
+.closedLink { color: var(--muted); text-decoration: line-through; }

@@ -121,6 +121,18 @@ export interface Library {
   recDismissed?: number[];
   /** Country of origin has been looked up for series saved before it was recorded. */
   countryChecked?: boolean;
+  /** Pairs you said are different series ("idA|idB", ids sorted), so they aren't suggested again. */
+  notDuplicates?: string[];
+}
+
+/** Two library entries that may be the same series, for you to check. */
+export interface DuplicatePair {
+  a: string;
+  b: string;
+  /** Why they look alike, strongest first: "Same cover", "Same MangaUpdates entry", "Names 82% alike". */
+  why: string[];
+  /** Their own names are identical (not just an alternative name): safe to merge without asking. */
+  sameName?: boolean;
 }
 
 export interface Recommendation {
@@ -207,6 +219,8 @@ export interface AppState {
   /** Best recommendations first; empty until they have been fetched once. */
   recommendations: Recommendation[];
   recFetchedAt?: number;
+  /** Entries that may be the same series, waiting for you to say. */
+  duplicates: DuplicatePair[];
   devices: SyncDevice[];
   /** Set when reading detection is on but no phone is reporting in. */
   phoneIssue?: string;

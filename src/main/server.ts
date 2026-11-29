@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -7,6 +8,7 @@ import {
   displayTitle,
   isNovel,
   type AppState,
+  type DuplicatePair,
   type LibrarySettings,
   type PendingAction,
   type PendingMatch,
@@ -21,6 +23,7 @@ import { fill, hostOf, onDeadSite, searchUrl, siteTemplate, slugFor, type SiteTe
 import * as al from './anilist';
 import { nameSlug, normalizeDomain, parseChapterUrl, parseSeriesUrl } from './chapterParser';
 import * as dex from './mangadex';
+import { findDuplicates, pairKey } from './duplicates';
 import * as mu from './mangaupdates';
 import { rank, weight, type RecFile } from './recommend';
 import { KNOWN_SITES, OLD_SITES, isNovelSite, knownSite } from '../shared/sites';
@@ -196,6 +199,69 @@ function openLibrary(dir: string) {
   saveCfg();
 }
 
+// ---------- possible duplicates ----------
+
+/** Hash of each downloaded cover, keyed by file name plus size and time, so a file is read once. */
+const coverHashes = new Map<string, string>();
+let dupCache: { sig: string; pairs: DuplicatePair[] } | undefined;
+
+function coverHashFor(s: Series): string | undefined {
+  if (!store || !s.cover) return undefined;
+  try {
+    const file = store.coverPath(s.cover);
+    const st = fs.statSync(file);
+    const key = `${s.cover}:${st.size}:${Math.round(st.mtimeMs)}`;
+    let h = coverHashes.get(key);
+    if (!h) {
+      h = crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+      coverHashes.set(key, h);
+    }
+    return h;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Entries that may be the same series. Worked out again only when the library has changed. */
+function duplicates(): DuplicatePair[] {
+  if (!store) return [];
+  const lib = store.lib;
+  const sig = `${lib.series.length}:${lib.series.reduce((n, s) => n + s.updatedAt + (s.cover ? 1 : 0), 0)}:${lib.notDuplicates?.length ?? 0}`;
+  if (dupCache?.sig === sig) return dupCache.pairs;
+  const started = Date.now();
+  const hashes = new Map<string, string>();
+  for (const s of lib.series) {
+    const h = coverHashFor(s);
+    if (h) hashes.set(s.id, h);
+  }
+  const pairs = findDuplicates(lib.series, hashes, new Set(lib.notDuplicates ?? []));
+  dupCache = { sig, pairs };
+  log(`duplicates: ${pairs.length} possible pairs among ${lib.series.length} series, in ${Date.now() - started} ms`);
+  return pairs;
+}
+
+/**
+ * Pairs with identical names are one series saved twice: merged without asking. Only when the chapters
+ * fit too, since a same-named series with far fewer chapters than you read is another series.
+ * Everything else waits for you in "Possible duplicates".
+ */
+function autoMergeDuplicates() {
+  if (!store || matching) return;
+  for (let round = 0; round < 50; round++) {
+    const st = store;
+    const pair = duplicates().find((p) => {
+      if (!p.sameName) return false;
+      const [a, b] = [st.get(p.a), st.get(p.b)];
+      if (!a || !b) return false;
+      const total = (s: Series) => s.totalChapters ?? s.latestChapter;
+      return plausibleChapters(total(a), b.progress) && plausibleChapters(total(b), a.progress);
+    });
+    if (!pair) return;
+    log(`duplicates: "${displayTitle(st.get(pair.a)!)}" saved twice with the same name; merging`);
+    handlers.mergeSeries(pair.a, pair.b, {});
+  }
+}
+
 function state(): AppState {
   // Hidden NSFW series never leave the server, so no screen can show them by accident.
   const hide = (s: Series) => !!s.adult && !store?.lib.settings.showNsfw;
@@ -224,6 +290,7 @@ function state(): AppState {
     suggestedLibrary: store ? undefined : path.join(fs.existsSync('D:\\') ? 'D:\\' : path.join(os.homedir(), 'Documents'), 'MangaLibrary'),
     recommendations: store ? rank(store.lib.series, loadRecs(), store.lib.recDismissed ?? [], !!store.lib.settings.showNsfw).slice(0, 60) : [],
     recFetchedAt: store ? loadRecs()?.fetchedAt : undefined,
+    duplicates: duplicates().filter((p) => !hidden.has(p.a) && !hidden.has(p.b)),
     activity: store ? store.activity.filter((e) => !hidden.has(e.seriesId)).slice(-60).reverse() : [],
     devices,
     phoneIssue: phoneIssue(),
@@ -1395,6 +1462,13 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     void sync().catch(report);
     return keep.id;
   },
+  /** You looked at a suggested pair and they are two different series. */
+  notDuplicate(a: string, b: string) {
+    const st = need();
+    const key = pairKey(String(a), String(b));
+    st.lib.notDuplicates = [...new Set([...(st.lib.notDuplicates ?? []), key])];
+    st.save();
+  },
   removeSeries(id: string) {
     const st = need();
     st.remove(id);
@@ -1597,6 +1671,11 @@ function background() {
 function schedule() {
   setInterval(() => {
     if (store && cfg.historyPath && store.lib.settings.trackedSites.length) void track('checking browser history', scan(false, true)).catch(report);
+    try {
+      autoMergeDuplicates();
+    } catch (err) {
+      report(err);
+    }
   }, 60 * 1000);
   setInterval(() => {
     if (store && getToken() && store.lib.settings.syncEnabled) void sync(true).catch(report);
