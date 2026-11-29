@@ -76,6 +76,19 @@ export interface Series extends SeriesMeta {
   latestCheckedAt?: number;
   /** Local change not yet pushed to AniList. */
   dirty?: boolean;
+  /**
+   * You marked its link dead: kept under its name in the "Dead links" tab, not checked any more,
+   * and brought back by itself when you're seen reading it somewhere that works.
+   */
+  linkDead?: boolean;
+  /** The links that stopped working, kept for reference. */
+  deadLinks?: string[];
+  /** When you marked it dead (Unix ms): only reading after this brings it back. */
+  deadAt?: number;
+  /** When the chapter last changed (Unix ms). Unlike updatedAt, a thumb, score or note doesn't move it. */
+  progressAt?: number;
+  /** The name you chose to see it under, from its known names. */
+  preferredTitle?: string;
 }
 
 export interface PendingMatch {
@@ -133,6 +146,8 @@ export interface DuplicatePair {
   why: string[];
   /** Their own names are identical (not just an alternative name): safe to merge without asking. */
   sameName?: boolean;
+  /** The two names that are alike and what kind each is: english “The Glass Tower” vs site name “Glass Towers”. */
+  names?: string;
 }
 
 export interface Recommendation {
@@ -290,6 +305,22 @@ export function percentRead(s: { totalChapters?: number; latestChapter?: number;
 }
 
 /** English name first; failing that, the name your reading site uses, before the romanised or native one. */
-export function displayTitle(s: { titles: Titles; siteTitle?: string }): string {
-  return s.titles.english || s.siteTitle || s.titles.romaji || s.titles.native || 'Untitled';
+export function displayTitle(s: { titles: Titles; siteTitle?: string; preferredTitle?: string }): string {
+  return s.preferredTitle || s.titles.english || s.siteTitle || s.titles.romaji || s.titles.native || 'Untitled';
+}
+
+/** Every name a series is known by, for choosing which one to show: each once, with what kind of name it is. */
+export function knownNames(s: { titles: Titles; siteTitle?: string; altTitles?: string[]; preferredTitle?: string }): { name: string; kind: string }[] {
+  const out: { name: string; kind: string }[] = [];
+  const add = (name: string | undefined, kind: string) => {
+    const n = name?.trim();
+    if (n && !out.some((o) => o.name.toLowerCase() === n.toLowerCase())) out.push({ name: n, kind });
+  };
+  add(s.titles.english, 'English');
+  add(s.titles.romaji, 'Romanized');
+  add(s.titles.native, 'Original');
+  add(s.siteTitle, 'Site name');
+  for (const a of s.altTitles ?? []) add(a, 'Also known as');
+  add(s.preferredTitle, 'Your name');
+  return out;
 }

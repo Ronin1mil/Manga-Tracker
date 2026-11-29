@@ -13,8 +13,8 @@ describe('parseChapterUrl', () => {
     expect(p('https://example.com/one-piece-chapter-1100/')).toMatchObject({ slug: 'one-piece', chapter: 1100 });
   });
   it('decimal chapters with dot and dash', () => {
-    expect(p('https://example.com/read/solo-leveling/chapter-45.5')?.chapter).toBe(45.5);
-    expect(p('https://example.com/read/solo-leveling/chapter-45-5')?.chapter).toBe(45.5);
+    expect(p('https://example.com/read/iron-lantern/chapter-45.5')?.chapter).toBe(45.5);
+    expect(p('https://example.com/read/iron-lantern/chapter-45-5')?.chapter).toBe(45.5);
   });
   it('chapter as its own path segment', () => {
     expect(p('https://example.com/title/berserk/chapter/12')).toMatchObject({ slug: 'berserk', chapter: 12 });
@@ -56,8 +56,8 @@ describe('parseChapterUrl', () => {
   });
   it('comix.to page title with a dot separator', () => {
     expect(
-      p('https://comix.to/title/d8wg-life-of-a-quack-healer/6045332-chapter-50', 'Life of a Quack Healer · Ch.50'),
-    ).toMatchObject({ chapter: 50, titleGuess: 'Life of a Quack Healer' });
+      p('https://comix.to/title/k3pw-life-of-a-quiet-healer/6045332-chapter-50', 'Life of a Quiet Healer · Ch.50'),
+    ).toMatchObject({ chapter: 50, titleGuess: 'Life of a Quiet Healer' });
   });
   it('mangahub.io shape: URL chapter wins over a lagging page title', () => {
     expect(
@@ -88,8 +88,8 @@ describe('parseSeriesUrl', () => {
     expect(parseSeriesUrl('https://mangahub.io/manga/jujutsu-kaisen_102', 'Jujutsu Kaisen')).toMatchObject({
       domain: 'mangahub.io', slug: 'jujutsu-kaisen-102', chapter: 0, titleGuess: 'Jujutsu Kaisen',
     });
-    expect(parseSeriesUrl('https://comix.to/title/d8wg-life-of-a-quack-healer', 'Read')).toMatchObject({
-      slug: 'd8wg-life-of-a-quack-healer', titleGuess: 'Life Of A Quack Healer',
+    expect(parseSeriesUrl('https://comix.to/title/k3pw-life-of-a-quiet-healer', 'Read')).toMatchObject({
+      slug: 'k3pw-life-of-a-quiet-healer', titleGuess: 'Life Of A Quiet Healer',
     });
     expect(parseSeriesUrl('https://mangahub.io/user/bookmarks')).toBeNull();
     expect(parseSeriesUrl('https://mangahub.io/chapter/dungeon-reset/chapter-56')).toBeNull();

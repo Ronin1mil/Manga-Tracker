@@ -37,7 +37,17 @@ window.api = {
     listeners.add(cb as (s: unknown) => void);
     if (!events) {
       events = new EventSource('/api/events');
-      events.onmessage = (e) => listeners.forEach((l) => l(JSON.parse(e.data)));
+      // Most updates only say what is running in the background; those come as a small patch on the last full state.
+      let last: Record<string, unknown> | undefined;
+      events.onmessage = (e) => {
+        const msg = JSON.parse(e.data) as Record<string, unknown>;
+        if (msg.__status) {
+          if (!last) return;
+          const { __status: _s, ...status } = msg;
+          last = { ...last, busy: undefined, background: undefined, error: undefined, ...status };
+        } else last = msg;
+        listeners.forEach((l) => l(last));
+      };
       // The browser keeps retrying by itself; these only say whether the tracker is answering.
       events.onerror = () => linkListeners.forEach((l) => l(false));
       events.onopen = () => linkListeners.forEach((l) => l(true));

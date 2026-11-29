@@ -185,3 +185,12 @@ ol.steps button { padding: 2px 8px; }
 @media (max-width: 560px) { .dupSides { grid-template-columns: 1fr; } }
 .dupLinks { flex-wrap: wrap; }
 .closedLink { color: var(--muted); text-decoration: line-through; }
+.dupOpen { background: none; border: 0; padding: 0; cursor: pointer; text-align: left; color: inherit; font: inherit; }
+.dupOpen .cover { width: 64px; }
+.dupSide > .dupOpen { flex: none; }
+.dupName { font-weight: 600; }
+.dupName:hover { text-decoration: underline; }
+a.closedLink { color: var(--muted); text-decoration: line-through; }
+a.closedLink:hover { color: var(--text); }
+button.small { padding: 2px 8px; font-size: 12px; }
+.nameRow select { max-width: 100%; flex: 1; min-width: 0; }

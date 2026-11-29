@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { findDuplicates, pairKey } from '../src/main/duplicates';
-import type { Series } from '../src/shared/types';
+import { certainDuplicate, findDuplicates, pairKey } from '../src/main/duplicates';
+import { displayTitle, knownNames, type Series } from '../src/shared/types';
 
 let n = 0;
 const s = (over: Partial<Series> & { name?: string }): Series => {
@@ -54,6 +54,41 @@ describe('findDuplicates', () => {
     const e = s({ name: 'The Glass Tower' });
     const f = s({ name: 'Glass Tower' });
     expect(findDuplicates([c, d, e, f], new Map(), new Set()).every((p) => !p.sameName)).toBe(true);
+  });
+
+  it('merges by itself only when nothing is in doubt', () => {
+    const certain = (a: Series, b: Series) => certainDuplicate(findDuplicates([a, b], new Map(), new Set())[0], a, b);
+    // Same name, one has no details at all: the name is all there is, and it matches.
+    expect(certain(s({ name: 'Iron Lantern', anilistId: 5, totalChapters: 200, progress: 150 }), s({ name: 'Iron Lantern', progress: 190 }))).toBe(true);
+    // Same name and the same MangaUpdates entry.
+    expect(certain(s({ name: 'Iron Lantern', mangaupdatesId: 9 }), s({ name: 'Iron Lantern', mangaupdatesId: 9, mangadexId: 'x' }))).toBe(true);
+    // Same name but each matched to a different source with nothing shared: could be two series of that name.
+    expect(certain(s({ name: 'Iron Lantern', anilistId: 5 }), s({ name: 'Iron Lantern', mangadexId: 'x' }))).toBe(false);
+    // Different MangaUpdates entries.
+    expect(certain(s({ name: 'Iron Lantern', mangaupdatesId: 1 }), s({ name: 'Iron Lantern', mangaupdatesId: 2 }))).toBe(false);
+    // You read far more than the other one has: another series.
+    expect(certain(s({ name: 'Iron Lantern', anilistId: 5, totalChapters: 40 }), s({ name: 'Iron Lantern', progress: 300 }))).toBe(false);
+    // A dead link is never merged by itself.
+    expect(certain(s({ name: 'Iron Lantern' }), s({ name: 'Iron Lantern', linkDead: true }))).toBe(false);
+  });
+
+  it('says which two names were compared, and what kind each is', () => {
+    const a = s({ name: 'Is This Knight For Real', siteTitle: 'Is This Knight For Real' });
+    const b = s({ name: 'Moon Streamer', siteTitle: 'Is This Ranger For Real' });
+    const p = findDuplicates([a, b], new Map(), new Set())[0];
+    expect(p.why).toEqual(['Names 80% alike']);
+    expect(p.names).toBe('english “Is This Knight For Real” vs site name “Is This Ranger For Real”');
+  });
+
+  it('lists every known name once, with its kind, for choosing one', () => {
+    const names = knownNames({ titles: { english: 'Dark Butler', romaji: 'Yami no Shitsuji', native: '闇の執事' }, siteTitle: 'dark butler', altTitles: ['The Shadow Steward', 'Dark Butler'] });
+    expect(names).toEqual([
+      { name: 'Dark Butler', kind: 'English' },
+      { name: 'Yami no Shitsuji', kind: 'Romanized' },
+      { name: '闇の執事', kind: 'Original' },
+      { name: 'The Shadow Steward', kind: 'Also known as' },
+    ]);
+    expect(displayTitle({ titles: { english: 'Dark Butler' }, preferredTitle: 'The Shadow Steward' })).toBe('The Shadow Steward');
   });
 
   it('does not pair names that only share a common word', () => {

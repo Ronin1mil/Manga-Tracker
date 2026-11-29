@@ -84,7 +84,7 @@ export function siteTemplate(sampleUrl: string, slug: string): SiteTemplate | un
 export const fill = (template: string, slug: string, chapter?: number) =>
   template.replace('{slug}', slug).replace('{ch}', String(chapter ?? 1));
 
-/** "Solo Leveling: Ragnarok" -> "solo-leveling-ragnarok", the way most sites name a series in their links. */
+/** "Iron Lantern: Ember" -> "iron-lantern-ember", the way most sites name a series in their links. */
 export function slugFor(title: string): string {
   return title
     .normalize('NFKD')

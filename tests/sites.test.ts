@@ -12,7 +12,7 @@ const parse = (url: string, title?: string) => {
 describe('known reading sites', () => {
   it.each([
     ['https://mangahub.io/chapter/nano-machine/chapter-212', ['nano-machine', 212]],
-    ['https://www.mangakakalot.gg/manga/solo-leveling/chapter-45', ['solo-leveling', 45]],
+    ['https://www.mangakakalot.gg/manga/iron-lantern/chapter-45', ['iron-lantern', 45]],
     ['https://www.natomanga.com/manga/the-beginning-after-the-end/chapter-12-5', ['the-beginning-after-the-end', 12.5]],
     ['https://mangafire.to/read/one-piece.dkw/en/chapter-1100', ['one-piece', 1100]],
     ['https://asuracomic.net/series/nano-machine-5b3f2a1c/chapter/212', ['nano-machine', 212]],

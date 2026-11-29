@@ -32,7 +32,7 @@ export function domainMatches(host: string, tracked: string): boolean {
   return h === tracked || h.endsWith('.' + tracked);
 }
 
-/** A site's own id glued to the end of a name, which some sites change every few weeks ("infinite-mage-3ebcc5a9"). */
+/** A site's own id glued to the end of a name, which some sites change every few weeks ("glass-tower-4cd21f0a"). */
 const HEX_TAIL = /[- ](?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}$/i;
 
 function slugify(s: string): string {
@@ -41,7 +41,7 @@ function slugify(s: string): string {
     .replace(HEX_TAIL, '');
 }
 
-/** Sites that put a short id of their own in front of every name, letters only or not ("ymmr-infinite-mage"). */
+/** Sites that put a short id of their own in front of every name, letters only or not ("qzrt-glass-tower"). */
 const ID_PREFIX_SITES = ['comix.to'];
 
 /** The part of a slug that is the series' name: without the id some sites put in front of it. */

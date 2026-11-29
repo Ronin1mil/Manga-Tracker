@@ -1,5 +1,26 @@
-import type { DuplicatePair, Series } from '../shared/types';
-import { norm, similarity } from './titles';
+import { knownNames, type DuplicatePair, type Series } from '../shared/types';
+import { norm, plausibleChapters, similarity } from './titles';
+
+/**
+ * Whether a pair is certainly one series saved twice, so it can be merged without asking. Any doubt and
+ * it waits for you in "Possible duplicates". Certain means all of:
+ * - their own names are identical (not just an alternative name);
+ * - no source tells them apart: where both have an id on AniList, MangaDex or MangaUpdates, it is the same;
+ * - something ties them together beyond the name: the same id on a source, or one of them has no
+ *   details at all (just a site's name for it), so the name is all there is to go on;
+ * - the chapters fit: a same-named series with far fewer chapters than you read is another series;
+ * - neither is in "Dead links".
+ */
+export function certainDuplicate(p: DuplicatePair, a: Series, b: Series): boolean {
+  if (!p.sameName || a.linkDead || b.linkDead) return false;
+  const ids = ['anilistId', 'mangadexId', 'mangaupdatesId'] as const;
+  if (ids.some((k) => a[k] && b[k] && a[k] !== b[k])) return false;
+  const sharedId = ids.some((k) => a[k] && a[k] === b[k]);
+  const bare = (s: Series) => !s.anilistId && !s.mangadexId && !s.mangaupdatesId;
+  if (!sharedId && !bare(a) && !bare(b)) return false;
+  const total = (s: Series) => s.totalChapters ?? s.latestChapter;
+  return plausibleChapters(total(a), b.progress) && plausibleChapters(total(b), a.progress);
+}
 
 /** Names this alike are worth a second look; you decide whether they are the same series. */
 export const SIMILAR = 0.75;
@@ -11,6 +32,8 @@ const words = (s: string) => s.toLowerCase().normalize('NFKD').split(/[^\p{L}\p{
 
 const mainNames = (s: Series) => [s.titles.english, s.titles.romaji, s.siteTitle].filter((t): t is string => !!t);
 const allNames = (s: Series) => [...mainNames(s), s.titles.native, ...(s.altTitles ?? [])].filter((t): t is string => !!t);
+/** Names compared for "alike": a series' own names, not the long lists of alternative names (those only count when identical). */
+const MAIN_KINDS = new Set(['English', 'Romanized', 'Site name']);
 
 /**
  * Library entries that may be one series: the same cover image, the same entry on a source, or
@@ -59,16 +82,29 @@ export function findDuplicates(series: Series[], coverHash: Map<string, string>,
         if (a.mangaupdatesId && a.mangaupdatesId === b.mangaupdatesId) why.push('Same MangaUpdates entry');
         if (a.mangadexId && a.mangadexId === b.mangadexId) why.push('Same MangaDex entry');
         if (why.length > (rank ? 1 : 0)) rank += 2;
-        const exact = new Set(allNames(a).map(norm));
-        let alike = allNames(b).some((n) => exact.has(norm(n))) ? 1 : 0;
-        if (!alike) for (const p of mainNames(a)) for (const q of mainNames(b)) alike = Math.max(alike, similarity(p, q));
-        if (alike >= SIMILAR) {
+        // Which two names are alike, and what kind each is (English, romanized, the site's own name…).
+        const na = knownNames(a);
+        const nb = knownNames(b);
+        let alike = 0;
+        let pair: [{ name: string; kind: string }, { name: string; kind: string }] | undefined;
+        for (const p of na) for (const q of nb) if (!pair && norm(p.name) && norm(p.name) === norm(q.name)) [alike, pair] = [1, [p, q]];
+        if (!pair) {
+          for (const p of na.filter((n) => MAIN_KINDS.has(n.kind))) {
+            for (const q of nb.filter((n) => MAIN_KINDS.has(n.kind))) {
+              const sim = similarity(p.name, q.name);
+              if (sim > alike) [alike, pair] = [sim, [p, q]];
+            }
+          }
+        }
+        let names: string | undefined;
+        if (alike >= SIMILAR && pair) {
           why.push(alike >= 0.98 ? 'Same name' : `Names ${Math.round(alike * 100)}% alike`);
+          names = `${pair[0].kind.toLowerCase()} “${pair[0].name}” ${alike >= 0.98 ? '=' : 'vs'} ${pair[1].kind.toLowerCase()} “${pair[1].name}”`;
           rank += alike;
         }
         const own = new Set(mainNames(a).map(norm));
         const sameName = mainNames(b).some((n) => own.has(norm(n)));
-        if (why.length) out.push({ a: a.id, b: b.id, why, rank, ...(sameName ? { sameName } : {}) });
+        if (why.length) out.push({ a: a.id, b: b.id, why, rank, ...(names ? { names } : {}), ...(sameName ? { sameName } : {}) });
       }
     }
   }

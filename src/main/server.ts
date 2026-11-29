@@ -23,7 +23,7 @@ import { fill, hostOf, onDeadSite, searchUrl, siteTemplate, slugFor, type SiteTe
 import * as al from './anilist';
 import { nameSlug, normalizeDomain, parseChapterUrl, parseSeriesUrl } from './chapterParser';
 import * as dex from './mangadex';
-import { findDuplicates, pairKey } from './duplicates';
+import { certainDuplicate, findDuplicates, pairKey } from './duplicates';
 import * as mu from './mangaupdates';
 import { rank, weight, type RecFile } from './recommend';
 import { KNOWN_SITES, OLD_SITES, isNovelSite, knownSite } from '../shared/sites';
@@ -240,21 +240,14 @@ function duplicates(): DuplicatePair[] {
   return pairs;
 }
 
-/**
- * Pairs with identical names are one series saved twice: merged without asking. Only when the chapters
- * fit too, since a same-named series with far fewer chapters than you read is another series.
- * Everything else waits for you in "Possible duplicates".
- */
+/** Merges the pairs that are certainly one series; the rest wait for you. */
 function autoMergeDuplicates() {
   if (!store || matching) return;
   for (let round = 0; round < 50; round++) {
     const st = store;
     const pair = duplicates().find((p) => {
-      if (!p.sameName) return false;
       const [a, b] = [st.get(p.a), st.get(p.b)];
-      if (!a || !b) return false;
-      const total = (s: Series) => s.totalChapters ?? s.latestChapter;
-      return plausibleChapters(total(a), b.progress) && plausibleChapters(total(b), a.progress);
+      return !!a && !!b && certainDuplicate(p, a, b);
     });
     if (!pair) return;
     log(`duplicates: "${displayTitle(st.get(pair.a)!)}" saved twice with the same name; merging`);
@@ -317,10 +310,20 @@ al.setLogger(log);
 dex.setLogger(log);
 mu.setLogger(log);
 
+/** The library part of the last state sent, so an update that changes nothing there stays small. */
+let lastSent = '';
 function push() {
   if (!clients.size) return;
-  const data = `data: ${JSON.stringify(state())}\n\n`;
-  for (const c of clients) c.write(data);
+  const full = state();
+  // What is running right now changes often (every background job starting and stopping);
+  // the library itself rarely. Re-sending the whole library each time made the page stutter.
+  const { busy: _b, background: _g, error: _e, lastScan: _l, lastSync: _y, ...rest } = full;
+  const heavy = JSON.stringify(rest);
+  const body = heavy === lastSent
+    ? JSON.stringify({ __status: true, busy: full.busy, background: full.background, error: full.error, lastScan: full.lastScan, lastSync: full.lastSync })
+    : JSON.stringify(full);
+  lastSent = heavy;
+  for (const c of clients) c.write(`data: ${body}\n\n`);
 }
 /** Quiet background jobs in progress, by name, so the screen can show that something is happening. */
 const jobs = new Map<string, number>();
@@ -493,6 +496,16 @@ function applyDetected(s: Series, chapter: number, url: string, at?: number) {
   const st = need();
   // Re-reads and catching up count as reading too, so the date moves even when the chapter doesn't.
   if (at && at > (s.lastReadAt ?? 0)) s.lastReadAt = at;
+  // Read again on a link that works: it is alive again.
+  const deadHosts = new Set((s.deadLinks ?? []).map(hostOf));
+  if (s.linkDead && at && at > (s.deadAt ?? 0) && !deadHosts.has(hostOf(url))) {
+    delete s.linkDead;
+    s.lastUrl = url;
+    s.updatedAt = Date.now();
+    log(`dead links: "${displayTitle(s)}" is being read again, at ${hostOf(url)}`);
+  }
+  // Old visits on the dead link change nothing: the series stays as you left it.
+  if (s.linkDead) return;
   if (chapter > s.progress) {
     st.setProgress(s, chapter, 'detected', url);
     s.lastUrl = url;
@@ -1015,7 +1028,7 @@ async function refreshChapters(force = false) {
   if (refreshing || st.lib.settings.useMangaUpdates === false) return;
   // Series you are reading right now are looked at daily so "new chapters" stays current; the rest weekly.
   const every = (s: Series) => ((s.status === 'CURRENT' || s.status === 'REPEATING') && !s.origin && s.lastReadAt && Date.now() - s.lastReadAt < 45 * DAY_MS ? DAY_MS : RECHECK_MS);
-  const due = st.lib.series.filter((s) => !s.totalChapters && (force || !s.latestCheckedAt || Date.now() - s.latestCheckedAt > every(s)));
+  const due = st.lib.series.filter((s) => !s.totalChapters && !s.linkDead && (force || !s.latestCheckedAt || Date.now() - s.latestCheckedAt > every(s)));
   if (!due.length) return;
   refreshing = true;
   const started = Date.now();
@@ -1146,6 +1159,7 @@ async function checkSites(force = false) {
   const hosts = new Set<string>();
   const recent = new Set<string>();
   for (const s of st.lib.series) {
+    if (s.linkDead) continue; // you already said these links are dead
     for (const u of [s.lastUrl, s.readAt]) {
       const h = hostOf(u);
       if (!h) continue;
@@ -1334,7 +1348,7 @@ function seedSites() {
 
 // ---------- IPC ----------
 
-type Patch = Partial<Pick<Series, 'progress' | 'status' | 'score' | 'notes' | 'readAt' | 'titles'>> & { promote?: boolean };
+type Patch = Partial<Pick<Series, 'progress' | 'status' | 'score' | 'notes' | 'readAt' | 'titles' | 'preferredTitle'>> & { promote?: boolean };
 
 const handlers: Record<string, (...a: any[]) => unknown> = {
   getState: () => state(),
@@ -1369,6 +1383,8 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     if ('notes' in patch) s.notes = patch.notes || undefined;
     if ('readAt' in patch) s.readAt = patch.readAt?.trim() || undefined;
     if (patch.titles) s.titles = patch.titles;
+    // The name to show it under; an empty one goes back to the usual choice (the English name).
+    if ('preferredTitle' in patch) s.preferredTitle = patch.preferredTitle?.trim().slice(0, 300) || undefined;
     if (patch.promote && s.origin) {
       delete s.origin;
       s.dirty = true;
@@ -1461,6 +1477,29 @@ const handlers: Record<string, (...a: any[]) => unknown> = {
     st.save();
     void sync().catch(report);
     return keep.id;
+  },
+  /**
+   * The link no longer works: drop it but keep the series under its name, in the "Dead links" tab,
+   * where it is no longer checked. `dead: false` puts it back.
+   */
+  setLinkDead(id: string, dead: boolean) {
+    const st = need();
+    const s = st.get(String(id));
+    if (!s) return;
+    if (dead) {
+      const links = [s.lastUrl, s.readAt].filter((u): u is string => !!u);
+      s.deadLinks = [...new Set([...(s.deadLinks ?? []), ...links])];
+      s.linkDead = true;
+      s.deadAt = Date.now();
+      delete s.lastUrl;
+      delete s.readAt;
+    } else {
+      delete s.linkDead;
+      s.lastUrl ??= s.deadLinks?.[s.deadLinks.length - 1];
+    }
+    s.updatedAt = Date.now();
+    log(`dead links: "${displayTitle(s)}" ${dead ? 'marked dead' : 'put back'}`);
+    st.save();
   },
   /** You looked at a suggested pair and they are two different series. */
   notDuplicate(a: string, b: string) {

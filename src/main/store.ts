@@ -127,6 +127,7 @@ export class Store {
     if (s.progress === to) return;
     this.log({ seriesId: s.id, title: displayTitle(s), field: 'progress', from: s.progress, to, source, url });
     s.progress = to;
+    s.progressAt = Date.now();
     if (source !== 'anilist') {
       s.updatedAt = Date.now();
       s.dirty = true;

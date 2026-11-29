@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   displayTitle,
+  knownNames,
   isNovel,
   maxChapters,
   percentRead,
@@ -34,7 +35,7 @@ type Modal = 'add' | 'pending' | 'dupes' | 'activity' | 'settings' | 'devices' |
 
 export function App() {
   const [state, setState] = useState<AppState | null>(null);
-  const [tab, setTab] = useState<Status | 'ALL' | 'BOOKMARKS' | 'FORYOU'>('CURRENT');
+  const [tab, setTab] = useState<Status | 'ALL' | 'BOOKMARKS' | 'DEAD' | 'FORYOU'>('CURRENT');
   const [query, setQuery] = useState('');
   const [sort, setSortRaw] = useState<SortKey>(() => saved('sort', 'read') as SortKey);
   const [reversed, setReversedRaw] = useState(() => saved('reversed', '') === '1');
@@ -94,8 +95,12 @@ export function App() {
   // Novels and comics are kept apart: a series is a novel when its source says so (a novel site, or a "novel" entry).
   const series = useMemo(() => (kind === 'all' ? everything : everything.filter((s) => isNovel(s) === (kind === 'novel'))), [everything, kind]);
   const counts = useMemo(() => {
-    const c: Record<string, number> = { ALL: 0, BOOKMARKS: 0 };
+    const c: Record<string, number> = { ALL: 0, BOOKMARKS: 0, DEAD: 0 };
     for (const s of series) {
+      if (s.linkDead) {
+        c.DEAD++;
+        continue;
+      }
       if (s.origin === 'bookmark') {
         c.BOOKMARKS++;
         continue;
@@ -110,16 +115,19 @@ export function App() {
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return series
-      .filter((s) => (tab === 'BOOKMARKS') === (s.origin === 'bookmark'))
-      .filter((s) => tab === 'ALL' || tab === 'BOOKMARKS' || s.status === tab || (tab === 'CURRENT' && s.status === 'REPEATING'))
+      .filter((s) => (tab === 'DEAD') === !!s.linkDead)
+      .filter((s) => tab === 'DEAD' || (tab === 'BOOKMARKS') === (s.origin === 'bookmark'))
+      .filter((s) => tab === 'ALL' || tab === 'BOOKMARKS' || tab === 'DEAD' || s.status === tab || (tab === 'CURRENT' && s.status === 'REPEATING'))
       .filter((s) => !q || [s.titles.english, s.titles.romaji, s.titles.native, s.siteTitle, ...(s.altTitles ?? [])].some((t) => t?.toLowerCase().includes(q)))
       .sort((a, b) => {
         // Series the sort has no value for (never read, no chapter count) stay at the bottom either way.
         const va = SORTS[sort].value(a);
         const vb = SORTS[sort].value(b);
-        if (va === undefined || vb === undefined) return va === vb ? b.updatedAt - a.updatedAt : va === undefined ? 1 : -1;
+        // Ties go by when the series was first found, which never changes, so nothing jumps around.
+        const steady = b.addedAt - a.addedAt || a.id.localeCompare(b.id);
+        if (va === undefined || vb === undefined) return va === vb ? steady : va === undefined ? 1 : -1;
         const c = typeof va === 'string' ? va.localeCompare(vb as string) : (va as number) - (vb as number);
-        return (SORTS[sort].descending !== reversed ? -c : c) || b.updatedAt - a.updatedAt;
+        return (SORTS[sort].descending !== reversed ? -c : c) || steady;
       });
   }, [series, tab, query, sort, reversed]);
 
@@ -149,14 +157,15 @@ export function App() {
     <div className="app">
       <header>
         <nav>
-          {(['ALL', ...TABS, 'BOOKMARKS'] as const).map((t) => (
+          {(['ALL', ...TABS, 'BOOKMARKS', 'DEAD'] as const).filter((t) => t !== 'DEAD' || counts.DEAD > 0 || tab === 'DEAD').map((t) => (
             <button
               key={t}
               className={tab === t ? 'tab on' : 'tab'}
-              title={t === 'BOOKMARKS' ? 'Series found only in bookmarks, not yet seen in your reading history' : undefined}
+              title={t === 'BOOKMARKS' ? 'Series found only in bookmarks, not yet seen in your reading history'
+                : t === 'DEAD' ? "Series whose link you marked dead. They aren't checked any more, and come back by themselves when you read them somewhere that works." : undefined}
               onClick={() => setTab(t)}
             >
-              {t === 'ALL' ? 'All' : t === 'BOOKMARKS' ? 'Bookmarks' : STATUS_LABEL[t]} <span>{counts[t] ?? 0}</span>
+              {t === 'ALL' ? 'All' : t === 'BOOKMARKS' ? 'Bookmarks' : t === 'DEAD' ? 'Dead links' : STATUS_LABEL[t]} <span>{counts[t] ?? 0}</span>
             </button>
           ))}
           <button className={tab === 'FORYOU' ? 'tab on' : 'tab'} title="Series recommended from what you read and like" onClick={() => setTab('FORYOU')}>
@@ -234,7 +243,7 @@ export function App() {
       )}
 
       <main>
-        {tab === 'CURRENT' && !query.trim() && <ContinueRow series={series} dead={state.deadSites} call={call} open={setOpenId} />}
+        {tab === 'CURRENT' && !query.trim() && <ContinueRow series={series.filter((s) => !s.linkDead)} dead={state.deadSites} call={call} open={setOpenId} />}
         {tab === 'FORYOU' ? (
           <ForYou state={state} call={call} />
         ) : shown.length === 0 ? (
@@ -264,11 +273,12 @@ export function App() {
                 </div>
                 <div className="tags">
                   <Unread s={s} />
-                  {s.status !== 'COMPLETED' && s.status !== 'DROPPED' && nextLink(s, state.deadSites).gone && (
+                  {!s.linkDead && s.status !== 'COMPLETED' && s.status !== 'DROPPED' && nextLink(s, state.deadSites).gone && (
                     <span className="badge closed" title="The site this was read on has closed or moved. Open the series to find it somewhere else.">Site closed</span>
                   )}
                   {isNovel(s) && <span className="badge novel" title="This is a novel, not a comic">Novel</span>}
                   {s.needsDetails && <span className="badge" title="No source has details for this series yet">No details</span>}
+                  {s.linkDead && <span className="badge closed" title="You marked its link dead">Dead link</span>}
                 </div>
                 {percentRead(s) !== undefined ? (
                   <div className="prog" title={`${percentRead(s)}% read`}><div style={{ width: `${percentRead(s)}%` }} /></div>
@@ -284,14 +294,15 @@ export function App() {
           <i className="spin" /> {slow ? 'Working…' : `In the background: ${state.background!.join(', ')}`}
         </div>
       )}
-      {open && <Detail key={open.id} s={open} all={everything} dead={state.deadSites} call={call} close={() => setOpenId(null)} open={setOpenId} />}
       {modal === 'add' && <Add call={call} close={() => setModal(null)} />}
       {modal === 'pending' && <Pending state={state} call={call} close={() => setModal(null)} />}
-      {modal === 'dupes' && <Duplicates state={state} all={everything} call={call} close={() => setModal(null)} />}
+      {modal === 'dupes' && <Duplicates state={state} all={everything} call={call} close={() => setModal(null)} open={setOpenId} />}
       {modal === 'stats' && <Stats call={call} close={() => setModal(null)} open={(id) => { setModal(null); setOpenId(id); }} />}
       {modal === 'activity' && <Activity state={state} call={call} close={() => setModal(null)} />}
       {modal === 'devices' && <Devices state={state} call={call} close={() => setModal(null)} openSettings={() => setModal('settings')} />}
       {modal === 'settings' && <Settings state={state} call={call} error={error} close={() => setModal(null)} runSetup={() => { setModal(null); setSetup(true); }} />}
+      {/* Last, so an entry opened from a list (possible duplicates) shows on top of it. */}
+      {open && <Detail key={open.id} s={open} all={everything} dead={state.deadSites} call={call} close={() => setOpenId(null)} open={setOpenId} />}
     </div>
   );
 }
@@ -305,8 +316,10 @@ type SortKey = 'read' | 'updated' | 'added' | 'title' | 'percent' | 'unread' | '
 
 /** Every sort: what it compares, which way it runs first, and what each direction is called. */
 const SORTS: Record<SortKey, { label: string; value: (s: ViewSeries) => number | string | undefined; descending: boolean; order: [string, string] }> = {
-  read: { label: 'Last read', value: (s) => s.lastReadAt, descending: true, order: ['newest first', 'oldest first'] },
-  updated: { label: 'Last updated', value: (s) => s.updatedAt, descending: true, order: ['newest first', 'oldest first'] },
+  // Placed by when you read it, or when it was first found if that isn't known. Thumbs, scores and notes
+  // never move a series; only reading it again does.
+  read: { label: 'Last read', value: (s) => s.lastReadAt ?? s.addedAt, descending: true, order: ['newest first', 'oldest first'] },
+  updated: { label: 'Last new chapter', value: (s) => s.progressAt ?? s.lastReadAt ?? s.addedAt, descending: true, order: ['newest first', 'oldest first'] },
   added: { label: 'Date added', value: (s) => s.addedAt, descending: true, order: ['newest first', 'oldest first'] },
   title: { label: 'Title', value: (s) => displayTitle(s).toLowerCase(), descending: false, order: ['A to Z', 'Z to A'] },
   percent: { label: 'Percent read', value: (s) => percentRead(s), descending: true, order: ['most first', 'least first'] },
@@ -685,6 +698,19 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
           <div className="muted">
             {[s.siteTitle, s.titles.romaji, s.titles.native].filter((t, i, all) => t && t.toLowerCase() !== displayTitle(s).toLowerCase() && all.indexOf(t) === i).join(' · ')}
           </div>
+          <div className="row nameRow">
+            <span className="muted">Show as</span>
+            <select
+              title="Pick which of its names this series is shown under"
+              value={s.preferredTitle ?? ''}
+              onChange={(e) => upd({ preferredTitle: e.target.value })}
+            >
+              <option value="">Automatic ({displayTitle({ ...s, preferredTitle: undefined })})</option>
+              {knownNames(s).map((n) => (
+                <option key={n.name} value={n.name}>{n.name} — {n.kind}</option>
+              ))}
+            </select>
+          </div>
           <div className="muted">
             {[kindLabel(s), s.year, s.pubStatus?.toLowerCase().replace(/_/g, ' '), s.authors?.join(', ')].filter(Boolean).join(' · ')}
           </div>
@@ -765,6 +791,9 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
             {!next.gone && <button title="Find this series on the other sites you read on, or search the web for it" onClick={findSites}>Other sites…</button>}
             {s.anilistUrl && <button onClick={() => call('openExternal', s.anilistUrl)}>Open on AniList</button>}
             <span className="grow" />
+            {s.linkDead
+              ? <button title="Take it out of Dead links and check it again" onClick={() => call('setLinkDead', s.id, false)}>Not dead</button>
+              : <button title="The link no longer works. Keep the series under its name in Dead links, where it isn't checked any more; it comes back by itself when you read it somewhere that works." onClick={() => call('setLinkDead', s.id, true)}>Dead link</button>}
             <button title="This is the same series as another entry in your library" onClick={() => setMerging(!merging)}>Merge…</button>
             <button
               className="danger"
@@ -788,6 +817,11 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
                 if (kept && kept !== s.id) open(kept);
               }}
             />
+          )}
+          {s.linkDead && (
+            <div className="muted">
+              Dead link{s.deadLinks?.length ? `: ${s.deadLinks.map((u) => hostOf(u)).filter((h, i, all) => all.indexOf(h) === i).join(', ')}` : ''}. Not checked any more; it comes back by itself when you read it somewhere that works.
+            </div>
           )}
           {s.description && <p className="desc">{s.description}</p>}
         </div>
@@ -968,7 +1002,7 @@ function Pending({ state, call, close }: { state: AppState; call: Call; close: (
 }
 
 /** Pairs that may be one series saved twice: you look at both and say. */
-function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSeries[]; call: Call; close: () => void }) {
+function Duplicates({ state, all, call, close, open }: { state: AppState; all: ViewSeries[]; call: Call; close: () => void; open: (id: string) => void }) {
   const byId = new Map(all.map((s) => [s.id, s]));
   const pairs = state.duplicates.filter((p) => byId.has(p.a) && byId.has(p.b));
   const dead = state.deadSites ?? [];
@@ -979,6 +1013,7 @@ function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSer
     const sites = [...new Set([s.lastUrl, s.readAt].filter((u): u is string => !!u))];
     const links: { label: string; url?: string; closed?: boolean }[] = [
       ...sites.map((u) => ({ label: hostOf(u) ?? 'site', url: u, closed: onDeadSite(u, dead) })),
+      ...(s.deadLinks ?? []).filter((u) => !sites.includes(u)).map((u) => ({ label: hostOf(u) ?? 'site', url: u, closed: true })),
       s.anilistUrl
         ? { label: 'AniList', url: s.anilistUrl }
         : { label: 'Search AniList', url: `https://anilist.co/search/manga?search=${encodeURIComponent(name)}` },
@@ -988,17 +1023,25 @@ function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSer
     ];
     return (
       <div className="dupSide">
-        <Cover s={s} />
+        <button className="dupOpen" title="Open this entry" onClick={() => open(s.id)}><Cover s={s} /></button>
         <div>
-          <b>{displayTitle(s)}</b>
+          <button className="dupOpen dupName" title="Open this entry" onClick={() => open(s.id)}>{displayTitle(s)}</button>
           {s.titles.romaji && s.titles.romaji !== displayTitle(s) && <div className="muted">{s.titles.romaji}</div>}
           <div className="muted">
             {[STATUS_LABEL[s.status], `ch. ${s.progress}`, (s.totalChapters ?? s.latestChapter) && `of ${s.totalChapters ?? s.latestChapter}`, s.origin === 'bookmark' && 'bookmark only', s.needsDetails && 'no details'].filter(Boolean).join(' · ')}
           </div>
           <div className="dupLinks">
-            {links.map((l) => l.closed
-              ? <span key={l.label} className="closedLink" title="This site has closed or moved; the link no longer works">{l.label} (closed)</span>
-              : <a key={l.label} href={l.url} onClick={go(l.url!)}>{l.label}</a>)}
+            {links.map((l, i) => (
+              <a key={i} href={l.url} onClick={go(l.url!)} className={l.closed ? 'closedLink' : undefined}
+                title={l.closed ? 'This site looks closed or moved. Opens anyway, so you can see for yourself.' : undefined}>
+                {l.label}{l.closed ? ' (closed)' : ''}
+              </a>
+            ))}
+          </div>
+          <div className="row">
+            {s.linkDead
+              ? <span className="badge closed">Dead link</span>
+              : <button className="small" title="The link no longer works. Keeps the series under its name in Dead links, where it isn't checked any more." onClick={() => call('setLinkDead', s.id, true)}>Dead link</button>}
           </div>
         </div>
       </div>
@@ -1007,8 +1050,9 @@ function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSer
   return (
     <Sheet title={`Possible duplicates (${pairs.length})`} close={close} wide>
       <p className="muted">
-        Each pair has the same cover, points at the same entry on a source, or has names at least 75% alike. Open the links to
-        compare. <b>Same series</b> merges them into one entry, keeping the details from AniList and the higher chapter. <b>Not the same</b> stops
+        Each pair has the same cover, points at the same entry on a source, or has names at least 75% alike. Names are compared
+        in every form known: English, romanized (Japanese, Korean or Chinese in Latin letters), and the name the reading site
+        used; the line under each reason says which two matched. Click a name to open that entry, or open the links to compare. <b>Same series</b> merges them into one entry, keeping the details from AniList and the higher chapter. <b>Not the same</b> stops
         this pair from being suggested again.
       </p>
       {pairs.length === 0 && <p>Nothing left to check.</p>}
@@ -1018,7 +1062,10 @@ function Duplicates({ state, all, call, close }: { state: AppState; all: ViewSer
           const b = byId.get(p.b)!;
           return (
             <div key={`${p.a}|${p.b}`} className="dupPair">
-              <div className="dupWhy">{p.why.join(' · ')}</div>
+              <div className="dupWhy">
+                {p.why.join(' · ')}
+                {p.names && <div className="muted">Compared: {p.names}</div>}
+              </div>
               <div className="dupSides">{side(a)}{side(b)}</div>
               <div className="row">
                 <button className="primary" onClick={() => call('mergeSeries', p.a, p.b, {})}>Same series — merge</button>

@@ -36,7 +36,7 @@ describe('titleVariants', () => {
     expect(titleVariants('Gatekeeper Of The Boundless World', '2vvd-gatekeeper-of-the-boundless-world')[0]).toBe('Gatekeeper Of The Boundless World');
   });
   it('knows when the site means the novel', () => {
-    expect(saysNovel('Solo Leveling Novel', 'solo-leveling-novel')).toBe(true);
+    expect(saysNovel('Iron Lantern Novel', 'iron-lantern-novel')).toBe(true);
     expect(saysNovel("The Novel's Extra", 'the-novel-s-extra-remake')).toBe(false);
   });
 });
@@ -69,9 +69,9 @@ describe('bestMatch', () => {
     expect(plausibleChapters(175, 434)).toBe(false);
   });
   it('takes novels only when the site said novel', () => {
-    const hits = [cand(['Solo Leveling'], { format: 'NOVEL' }), cand(['Solo Leveling'], { format: 'MANGA' })];
-    expect(bestMatch(['Solo Leveling'], hits)?.index).toBe(1);
-    expect(bestMatch(['Solo Leveling'], hits, 0, true)?.index).toBe(0);
+    const hits = [cand(['Iron Lantern'], { format: 'NOVEL' }), cand(['Iron Lantern'], { format: 'MANGA' })];
+    expect(bestMatch(['Iron Lantern'], hits)?.index).toBe(1);
+    expect(bestMatch(['Iron Lantern'], hits, 0, true)?.index).toBe(0);
   });
   it('leaves an unclear fuzzy match for manual review', () => {
     const hits = [cand(['Return of the Blossoming Blade']), cand(['Return of the Blossoming Blades'])];
