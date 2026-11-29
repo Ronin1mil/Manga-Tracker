@@ -35,10 +35,11 @@ main { flex: 1; overflow-y: auto; padding: 16px; }
 .empty { color: var(--muted); text-align: center; margin-top: 80px; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
-.card { position: relative; cursor: pointer; }
+/* Cards off screen aren't laid out or painted until they scroll near: keeps scrolling smooth with hundreds of covers. */
+.card { position: relative; cursor: pointer; content-visibility: auto; contain-intrinsic-size: auto 150px auto 290px; }
 .cover { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--panel); display: block; }
 .cover.ph { display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px; color: var(--muted); font-size: 13px; border: 1px solid var(--line); }
-.card:hover .cover { outline: 2px solid var(--accent); }
+.card:hover .cover { outline: 2px solid var(--accent); outline-offset: -2px; }
 .plus { position: absolute; top: 6px; right: 6px; opacity: 0; background: rgba(10, 12, 16, .85); font-weight: 600; padding: 4px 8px; }
 .card:hover .plus, .plus:focus-visible { opacity: 1; }
 .title { margin-top: 6px; font-size: 13px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -194,3 +195,29 @@ a.closedLink { color: var(--muted); text-decoration: line-through; }
 a.closedLink:hover { color: var(--text); }
 button.small { padding: 2px 8px; font-size: 12px; }
 .nameRow select { max-width: 100%; flex: 1; min-width: 0; }
+
+/* Colored buttons and pickers in a series' sheet: each kind of action has its own color. */
+.fieldName { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.progressBox { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.progressBox .row { margin: 6px 0 0; }
+.sheet label.inlineField { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text); font-size: 13px; }
+.chapterNum { width: 84px; font-size: 18px; font-weight: 700; padding: 4px 8px; }
+.tone-red, .tone-green, .tone-blue, .tone-teal, .tone-orange, .tone-purple, .tone-gold, .tone-cyan,
+[class^='status-'] { font-weight: 600; }
+.tone-red { background: #3a1d20; border-color: #7a3036; color: #ff9da1; }
+.tone-green { background: #17331f; border-color: #2f6b40; color: #8fe0a5; }
+.tone-blue { background: #172a44; border-color: #2e5a91; color: #9cc6ff; }
+.tone-teal { background: #133331; border-color: #2a6b66; color: #84dcd3; }
+.tone-orange { background: #3a2814; border-color: #80562a; color: #ffc285; }
+.tone-purple { background: #2a1f40; border-color: #5a4190; color: #c9b3ff; }
+.tone-gold { background: #352d12; border-color: #7a6526; color: #ffd76a; }
+.tone-cyan { background: #12303a; border-color: #2a6578; color: #8fdcf5; }
+button.tone-red:hover:not(:disabled) { border-color: #b84a52; }
+button.tone-green:hover:not(:disabled) { border-color: #4aa363; }
+button[class^='tone-']:hover:not(:disabled) { filter: brightness(1.15); }
+.status-CURRENT, .status-REPEATING { background: #172a44; border-color: #2e5a91; color: #9cc6ff; }
+.status-PLANNING { background: #262a31; border-color: #4a515c; color: #d0d5dc; }
+.status-COMPLETED { background: #17331f; border-color: #2f6b40; color: #8fe0a5; }
+.status-PAUSED { background: #352d12; border-color: #7a6526; color: #ffd76a; }
+.status-DROPPED { background: #3a1d20; border-color: #7a3036; color: #ff9da1; }
+select[class^='status-'] option, select[class^='tone-'] option { background: var(--panel); color: var(--text); }

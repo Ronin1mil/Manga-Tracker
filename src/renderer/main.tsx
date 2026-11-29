@@ -7,6 +7,32 @@ import './styles.css';
 const listeners = new Set<(s: unknown) => void>();
 const linkListeners = new Set<(up: boolean) => void>();
 let events: EventSource | undefined;
+
+type Lib = { series?: { id: string }[] } & Record<string, unknown>;
+const seriesJson = new WeakMap<object, string>();
+const jsonOf = (s: object) => {
+  let j = seriesJson.get(s);
+  if (j === undefined) seriesJson.set(s, (j = JSON.stringify(s)));
+  return j;
+};
+/**
+ * A new full state reuses the previous state's object for every series that hasn't changed, so the page
+ * only redraws the cards that did. (Every update would otherwise redraw all of them.)
+ */
+function keepUnchanged(prev: Record<string, unknown> | undefined, next: Record<string, unknown>) {
+  const before = (prev?.library as Lib | undefined)?.series;
+  const lib = next.library as Lib | undefined;
+  if (!before || !lib?.series) return next;
+  const old = new Map(before.map((s) => [s.id, s]));
+  let same = before.length === lib.series.length;
+  const series = lib.series.map((s, i) => {
+    const o = old.get(s.id);
+    const keep = o && jsonOf(o) === jsonOf(s) ? o : s;
+    if (keep !== before[i]) same = false;
+    return keep;
+  });
+  return { ...next, library: { ...lib, series: same ? before : series } };
+}
 window.api = {
   async call(name, ...args) {
     if (name === 'openExternal') {
@@ -45,7 +71,7 @@ window.api = {
           if (!last) return;
           const { __status: _s, ...status } = msg;
           last = { ...last, busy: undefined, background: undefined, error: undefined, ...status };
-        } else last = msg;
+        } else last = keepUnchanged(last, msg);
         listeners.forEach((l) => l(last));
       };
       // The browser keeps retrying by itself; these only say whether the tracker is answering.

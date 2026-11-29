@@ -35,6 +35,19 @@ const allNames = (s: Series) => [...mainNames(s), s.titles.native, ...(s.altTitl
 /** Names compared for "alike": a series' own names, not the long lists of alternative names (those only count when identical). */
 const MAIN_KINDS = new Set(['English', 'Romanized', 'Site name']);
 
+/** Name comparisons already worked out. Names seldom change, so a check after an edit is nearly free. */
+const simCache = new Map<string, number>();
+function cachedSimilarity(a: string, b: string): number {
+  const key = a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
+  let v = simCache.get(key);
+  if (v === undefined) {
+    if (simCache.size > 200_000) simCache.clear();
+    v = similarity(a, b);
+    simCache.set(key, v);
+  }
+  return v;
+}
+
 /**
  * Library entries that may be one series: the same cover image, the same entry on a source, or
  * names at least 75% alike (any alternative name matching exactly counts as fully alike).
@@ -59,6 +72,16 @@ export function findDuplicates(series: Series[], coverHash: Map<string, string>,
   });
   const seen = new Set<string>();
   const out: (DuplicatePair & { rank: number })[] = [];
+  const namesOf = new Map<string, { all: { name: string; kind: string; n: string }[]; main: { name: string; kind: string; n: string }[] }>();
+  const named = (s: Series) => {
+    let v = namesOf.get(s.id);
+    if (!v) {
+      const all = knownNames(s).map((k) => ({ ...k, n: norm(k.name) }));
+      v = { all, main: all.filter((k) => MAIN_KINDS.has(k.kind)) };
+      namesOf.set(s.id, v);
+    }
+    return v;
+  };
   for (const list of buckets.values()) {
     if (list.length < 2 || list.length > 60) continue; // a word in sixty names says nothing about any two of them
     for (let x = 0; x < list.length; x++) {
@@ -83,15 +106,15 @@ export function findDuplicates(series: Series[], coverHash: Map<string, string>,
         if (a.mangadexId && a.mangadexId === b.mangadexId) why.push('Same MangaDex entry');
         if (why.length > (rank ? 1 : 0)) rank += 2;
         // Which two names are alike, and what kind each is (English, romanized, the site's own name…).
-        const na = knownNames(a);
-        const nb = knownNames(b);
+        const na = named(a);
+        const nb = named(b);
         let alike = 0;
         let pair: [{ name: string; kind: string }, { name: string; kind: string }] | undefined;
-        for (const p of na) for (const q of nb) if (!pair && norm(p.name) && norm(p.name) === norm(q.name)) [alike, pair] = [1, [p, q]];
+        for (const p of na.all) for (const q of nb.all) if (!pair && p.n && p.n === q.n) [alike, pair] = [1, [p, q]];
         if (!pair) {
-          for (const p of na.filter((n) => MAIN_KINDS.has(n.kind))) {
-            for (const q of nb.filter((n) => MAIN_KINDS.has(n.kind))) {
-              const sim = similarity(p.name, q.name);
+          for (const p of na.main) {
+            for (const q of nb.main) {
+              const sim = cachedSimilarity(p.name, q.name);
               if (sim > alike) [alike, pair] = [sim, [p, q]];
             }
           }

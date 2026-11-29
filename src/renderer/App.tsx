@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   displayTitle,
   knownNames,
@@ -63,6 +63,11 @@ export function App() {
       setWaiting((n) => n - 1);
     }
   };
+  // The same function on every render, so cards that haven't changed aren't redrawn.
+  const callRef = useRef(call);
+  callRef.current = call;
+  const stableCall = useCallback<Call>((name, ...args) => callRef.current(name, ...args), []);
+  const deadKey = (state?.deadSites ?? []).join('\n');
   useEffect(() => {
     if (!waiting) return setSlow(false);
     const t = setTimeout(() => setSlow(true), 400);
@@ -254,37 +259,7 @@ export function App() {
           </p>
         ) : (
           <div className="grid">
-            {shown.map((s) => (
-              <div key={s.id} className="card" onClick={() => setOpenId(s.id)}>
-                <Cover s={s} />
-                <div className="flag"><StoppedBadge s={s} /></div>
-                <Thumbs s={s} call={call} className="thumbs" />
-                <button
-                  className="plus"
-                  title="Read one more chapter"
-                  onClick={(e) => { e.stopPropagation(); void call('updateSeries', s.id, { progress: Math.floor(s.progress) + 1 }); }}
-                >
-                  +1
-                </button>
-                <div className="title">{displayTitle(s)}</div>
-                <div className="ch">
-                  <Chapters s={s} />
-                  {s.lastReadAt ? <span title={`Last read ${new Date(s.lastReadAt).toLocaleString()}`}> · {shortAgo(s.lastReadAt)}</span> : null}
-                </div>
-                <div className="tags">
-                  <Unread s={s} />
-                  {!s.linkDead && s.status !== 'COMPLETED' && s.status !== 'DROPPED' && nextLink(s, state.deadSites).gone && (
-                    <span className="badge closed" title="The site this was read on has closed or moved. Open the series to find it somewhere else.">Site closed</span>
-                  )}
-                  {isNovel(s) && <span className="badge novel" title="This is a novel, not a comic">Novel</span>}
-                  {s.needsDetails && <span className="badge" title="No source has details for this series yet">No details</span>}
-                  {s.linkDead && <span className="badge closed" title="You marked its link dead">Dead link</span>}
-                </div>
-                {percentRead(s) !== undefined ? (
-                  <div className="prog" title={`${percentRead(s)}% read`}><div style={{ width: `${percentRead(s)}%` }} /></div>
-                ) : null}
-              </div>
-            ))}
+            {shown.map((s) => <SeriesCard key={s.id} s={s} dead={deadKey} call={stableCall} open={setOpenId} />)}
           </div>
         )}
       </main>
@@ -634,11 +609,51 @@ function Setup({ state, call, error, clearError, finish }: {
   );
 }
 
+/**
+ * One card in the grid. Redrawn only when its own series changes (main.tsx keeps unchanged series as the
+ * same object), so an update to one series doesn't redraw hundreds of cards.
+ */
+const SeriesCard = memo(function SeriesCard({ s, dead, call, open }: { s: ViewSeries; dead: string; call: Call; open: (id: string) => void }) {
+  const deadSites = dead ? dead.split('\n') : undefined;
+  const pct = percentRead(s);
+  return (
+    <div className="card" onClick={() => open(s.id)}>
+      <Cover s={s} />
+      <div className="flag"><StoppedBadge s={s} /></div>
+      <Thumbs s={s} call={call} className="thumbs" />
+      <button
+        className="plus"
+        title="Read one more chapter"
+        onClick={(e) => { e.stopPropagation(); void call('updateSeries', s.id, { progress: Math.floor(s.progress) + 1 }); }}
+      >
+        +1
+      </button>
+      <div className="title">{displayTitle(s)}</div>
+      <div className="ch">
+        <Chapters s={s} />
+        {s.lastReadAt ? <span title={`Last read ${new Date(s.lastReadAt).toLocaleString()}`}> · {shortAgo(s.lastReadAt)}</span> : null}
+      </div>
+      <div className="tags">
+        <Unread s={s} />
+        {!s.linkDead && s.status !== 'COMPLETED' && s.status !== 'DROPPED' && nextLink(s, deadSites).gone && (
+          <span className="badge closed" title="The site this was read on has closed or moved. Open the series to find it somewhere else.">Site closed</span>
+        )}
+        {isNovel(s) && <span className="badge novel" title="This is a novel, not a comic">Novel</span>}
+        {s.needsDetails && <span className="badge" title="No source has details for this series yet">No details</span>}
+        {s.linkDead && <span className="badge closed" title="You marked its link dead">Dead link</span>}
+      </div>
+      {pct !== undefined ? (
+        <div className="prog" title={`${pct}% read`}><div style={{ width: `${pct}%` }} /></div>
+      ) : null}
+    </div>
+  );
+});
+
 function Cover({ s }: { s: ViewSeries }) {
   const [failed, setFailed] = useState<string>();
   // no-referrer: MangaDex swaps covers for a placeholder when they're requested from another site.
   return s.coverSrc && failed !== s.coverSrc ? (
-    <img className="cover" src={s.coverSrc} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(s.coverSrc)} />
+    <img className="cover" src={s.coverSrc} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(s.coverSrc)} />
   ) : (
     <div className="cover ph">{displayTitle(s)}</div>
   );
@@ -699,8 +714,9 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
             {[s.siteTitle, s.titles.romaji, s.titles.native].filter((t, i, all) => t && t.toLowerCase() !== displayTitle(s).toLowerCase() && all.indexOf(t) === i).join(' · ')}
           </div>
           <div className="row nameRow">
-            <span className="muted">Show as</span>
+            <span className="fieldName">Show as</span>
             <select
+              className="tone-cyan"
               title="Pick which of its names this series is shown under"
               value={s.preferredTitle ?? ''}
               onChange={(e) => upd({ preferredTitle: e.target.value })}
@@ -759,28 +775,40 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
               <p className="muted">Opening a site link also saves it under "Read at". Once you read a chapter there, the tracker follows that site by itself.</p>
             </div>
           )}
-          <div className="row">
-            <button onClick={() => upd({ progress: Math.max(0, Math.floor(s.progress) - 1) })}>−1</button>
-            <input
-              className="num"
-              value={chapter}
-              onChange={(e) => setChapter(e.target.value)}
-              onBlur={() => chapter.trim() !== '' && Number(chapter) !== s.progress && upd({ progress: Number(chapter) })}
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-            />
-            <span className="muted">
-              {maxChapters(s)
-                ? `/ ${maxChapters(s)} ${s.totalChapters ? 'chapters' : 'released so far'} · ${percentRead(s)}% read`
-                : 'chapters (total not known)'}
-            </span>
-            <button onClick={() => upd({ progress: Math.floor(s.progress) + 1 })}>+1</button>
-            <select value={s.status} onChange={(e) => upd({ status: e.target.value })}>
-              {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-            </select>
-            <select value={s.score ?? 0} onChange={(e) => upd({ score: Number(e.target.value) })}>
-              <option value={0}>No score</option>
-              {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n} / 10</option>)}
-            </select>
+          <div className="progressBox">
+            <span className="fieldName">Your chapter</span>
+            <div className="row">
+              <button className="tone-red" title="One chapter back" onClick={() => upd({ progress: Math.max(0, Math.floor(s.progress) - 1) })}>−1</button>
+              <input
+                className="num chapterNum"
+                title="The chapter you're on. Type a number to change it."
+                value={chapter}
+                onChange={(e) => setChapter(e.target.value)}
+                onBlur={() => chapter.trim() !== '' && Number(chapter) !== s.progress && upd({ progress: Number(chapter) })}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+              />
+              <button className="tone-green" title="Read one more chapter" onClick={() => upd({ progress: Math.floor(s.progress) + 1 })}>+1</button>
+              <span className="muted">
+                {maxChapters(s)
+                  ? `of ${maxChapters(s)} ${s.totalChapters ? 'chapters' : 'released so far'} · ${percentRead(s)}% read`
+                  : 'total chapters not known'}
+              </span>
+            </div>
+            <div className="row">
+              <label className="inlineField">
+                <span className="fieldName">Status</span>
+                <select className={`status-${s.status}`} value={s.status} onChange={(e) => upd({ status: e.target.value })}>
+                  {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              <label className="inlineField">
+                <span className="fieldName">Score</span>
+                <select className="tone-gold" value={s.score ?? 0} onChange={(e) => upd({ score: Number(e.target.value) })}>
+                  <option value={0}>No score</option>
+                  {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★ '}{n} / 10</option>)}
+                </select>
+              </label>
+            </div>
           </div>
           <label>Read at (local only)</label>
           <input value={readAt} placeholder="https://…" onChange={(e) => setReadAt(e.target.value)} onBlur={() => readAt !== (s.readAt ?? '') && upd({ readAt })} />
@@ -788,13 +816,13 @@ function Detail({ s, all, dead, call, close, open }: { s: ViewSeries; all: ViewS
           <textarea value={notes} rows={3} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (s.notes ?? '') && upd({ notes })} />
           <div className="row">
             {link && !next.gone && <button className="primary" onClick={() => call('openExternal', link)}>{next.chapter ? `Read chapter ${next.chapter}` : 'Continue reading'}</button>}
-            {!next.gone && <button title="Find this series on the other sites you read on, or search the web for it" onClick={findSites}>Other sites…</button>}
-            {s.anilistUrl && <button onClick={() => call('openExternal', s.anilistUrl)}>Open on AniList</button>}
+            {!next.gone && <button className="tone-teal" title="Find this series on the other sites you read on, or search the web for it" onClick={findSites}>Other sites…</button>}
+            {s.anilistUrl && <button className="tone-blue" onClick={() => call('openExternal', s.anilistUrl)}>Open on AniList</button>}
             <span className="grow" />
             {s.linkDead
-              ? <button title="Take it out of Dead links and check it again" onClick={() => call('setLinkDead', s.id, false)}>Not dead</button>
-              : <button title="The link no longer works. Keep the series under its name in Dead links, where it isn't checked any more; it comes back by itself when you read it somewhere that works." onClick={() => call('setLinkDead', s.id, true)}>Dead link</button>}
-            <button title="This is the same series as another entry in your library" onClick={() => setMerging(!merging)}>Merge…</button>
+              ? <button className="tone-green" title="Take it out of Dead links and check it again" onClick={() => call('setLinkDead', s.id, false)}>Not dead</button>
+              : <button className="tone-orange" title="The link no longer works. Keep the series under its name in Dead links, where it isn't checked any more; it comes back by itself when you read it somewhere that works." onClick={() => call('setLinkDead', s.id, true)}>Dead link</button>}
+            <button className="tone-purple" title="This is the same series as another entry in your library" onClick={() => setMerging(!merging)}>Merge…</button>
             <button
               className="danger"
               onClick={() => {
