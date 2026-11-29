@@ -19,12 +19,12 @@ import {
 } from '../shared/types';
 import { fill, hostOf, onDeadSite, searchUrl, siteTemplate, slugFor, type SiteTemplate } from '../shared/links';
 import * as al from './anilist';
-import { normalizeDomain, parseChapterUrl, parseSeriesUrl } from './chapterParser';
+import { nameSlug, normalizeDomain, parseChapterUrl, parseSeriesUrl } from './chapterParser';
 import * as dex from './mangadex';
 import * as mu from './mangaupdates';
 import { rank, weight, type RecFile } from './recommend';
 import { KNOWN_SITES, OLD_SITES, isNovelSite, knownSite } from '../shared/sites';
-import { bestMatch, norm, plausibleChapters, saysNovel, straighten, titleVariants } from './titles';
+import { ACCEPT, bestMatch, norm, plausibleChapters, saysNovel, similarity, slugTitle, straighten, titleVariants } from './titles';
 import { bookmarksFile, isFirefox, listProfiles, onTracked, readBookmarks, readInbox, readVisits, type Visit } from './chromeHistory';
 import { ReadingLog } from './readingLog';
 import { protect, unprotect } from './secret';
@@ -154,6 +154,14 @@ const cfgFile = () => path.join(userData, 'config.json');
 const saveCfg = () => fs.writeFileSync(cfgFile(), JSON.stringify(cfg, null, 2));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Sites found closed, minus any you've read a chapter on in the last two weeks: those are clearly up. */
+function liveDeadSites(): string[] {
+  const dead = cfg.deadSites ?? [];
+  if (!store || !dead.length) return dead;
+  const recent = new Set(store.lib.series.filter((s) => s.lastReadAt && Date.now() - s.lastReadAt < 14 * 24 * 60 * 60 * 1000).map((s) => hostOf(s.lastUrl)));
+  return dead.filter((h) => !recent.has(h));
+}
+
 const STALE_MS = 3 * 24 * 60 * 60 * 1000;
 function phoneIssue(): string | undefined {
   if (!cfg.historyPath || !devicesRead) return undefined;
@@ -211,7 +219,7 @@ function state(): AppState {
     historyPath: cfg.historyPath,
     extraSources: (cfg.extraSources ?? []).map((x) => x.path),
     inboxPath: cfg.inboxPath,
-    deadSites: cfg.deadSites ?? [],
+    deadSites: liveDeadSites(),
     autostart: isAutostart(),
     suggestedLibrary: store ? undefined : path.join(fs.existsSync('D:\\') ? 'D:\\' : path.join(os.homedir(), 'Documents'), 'MangaLibrary'),
     recommendations: store ? rank(store.lib.series, loadRecs(), store.lib.recDismissed ?? [], !!store.lib.settings.showNsfw).slice(0, 60) : [],
@@ -648,11 +656,21 @@ async function autoMatch() {
     const started = Date.now();
     const jobs: Job[] = [
       ...st.lib.pending.map((p) => ({
-        label: p.titleGuess, variants: titleVariants(p.titleGuess, p.slug), chapter: p.chapter,
+        label: p.titleGuess, variants: titleVariants(p.titleGuess, nameSlug(p.domain, p.slug)), chapter: p.chapter,
         allowNovel: saysNovel(p.titleGuess, p.slug) || isNovelSite(p.domain), pending: p,
       })),
       ...st.lib.series.filter((x) => x.needsDetails).map((x) => ({
-        label: displayTitle(x), variants: [...new Set([displayTitle(x).replace(/\s+Novel$/i, ''), ...(x.altTitles ?? [])])].slice(0, 5), chapter: x.progress, allowNovel: isNovel(x), series: x,
+        label: displayTitle(x),
+        variants: [...new Set([
+          ...titleVariants(displayTitle(x).replace(/\s+Novel$/i, ''), ''),
+          // The links it was read at name it too, often better than the name it was saved under.
+          ...Object.entries(st.lib.siteMappings).filter(([, v]) => v === x.id).flatMap(([k]) => {
+            const { domain, slug } = splitKey(k);
+            return titleVariants(slugTitle(nameSlug(domain, slug)), nameSlug(domain, slug));
+          }),
+          ...(x.altTitles ?? []),
+        ])].slice(0, 6),
+        chapter: x.progress, allowNovel: isNovel(x), series: x,
       })),
     ];
     const open = () => jobs.filter((j) => !j.done);
@@ -679,7 +697,10 @@ async function autoMatch() {
     const apply = (j: Job, meta: SeriesMeta, via: 'anilist' | 'mangadex' | 'mangaupdates', score: number, matchedName: string) => {
       const existing = st.lib.series.find((x) => x !== j.series &&
         ((meta.anilistId && x.anilistId === meta.anilistId) || (meta.mangadexId && x.mangadexId === meta.mangadexId) ||
-          (meta.mangaupdatesId && x.mangaupdatesId === meta.mangaupdatesId && x.source === 'mangaupdates')));
+          // A MangaUpdates id on an AniList entry was looked up by name for the chapter count, so
+          // also ask that the names agree before treating the two as one.
+          (meta.mangaupdatesId && x.mangaupdatesId === meta.mangaupdatesId &&
+            (x.source === 'mangaupdates' || namesOf(x).some((a) => a && namesOf(meta).some((b) => b && similarity(a, b) >= ACCEPT))))));
       if (existing) return linkExisting(j, existing, `already in library, via ${via}`);
       const target = j.pending ? resolvePending(j.pending.key, { type: 'anilist', media: meta }) : j.series;
       if (target) target.siteTitle = j.variants[0];

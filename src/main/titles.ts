@@ -5,6 +5,8 @@ export const straighten = (s: string) => s.replace(/[‘’ʼ`´]/g, "'").replac
 export const norm = (s: string) => straighten(s).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '');
 
 const TAG = /\s*[([](?:manhwa|manga|manhua|webtoon|novel|web novel|light novel|official|remake|(?:19|20)\d\d)[)\]]\s*$/i;
+/** A site's id glued to the name: "Infinite Mage 1bb35e56". */
+const HEX_ID = /\s+(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}$/i;
 const TAIL_WORD = /\s+(?:manhwa|manga|manhua|webtoon|novel|team\s+\p{L}+)$/iu;
 
 function capitalise(s: string) {
@@ -42,7 +44,7 @@ export function titleVariants(titleGuess: string, slug: string): string[] {
   };
   const strip = (t: string) => {
     let v = t;
-    for (let i = 0; i < 3; i++) v = v.replace(TAG, '').replace(TAIL_WORD, '');
+    for (let i = 0; i < 3; i++) v = v.replace(TAG, '').replace(TAIL_WORD, '').replace(HEX_ID, '');
     return v.replace(/\s+(?:19|20)\d\d$/, '');
   };
 

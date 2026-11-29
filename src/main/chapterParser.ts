@@ -32,9 +32,22 @@ export function domainMatches(host: string, tracked: string): boolean {
   return h === tracked || h.endsWith('.' + tracked);
 }
 
+/** A site's own id glued to the end of a name, which some sites change every few weeks ("infinite-mage-3ebcc5a9"). */
+const HEX_TAIL = /[- ](?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{8}$/i;
+
 function slugify(s: string): string {
   return s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')
-    .replace(/(?:-n\d+)?-abs[0-9a-z]{3,6}$/, ''); // a site's own id tail, as in "mashle-abs3yLi" or "unordinary-n5-abs36IU"
+    .replace(/(?:-n\d+)?-abs[0-9a-z]{3,6}$/, '') // a site's own id tail, as in "mashle-abs3yLi" or "unordinary-n5-abs36IU"
+    .replace(HEX_TAIL, '');
+}
+
+/** Sites that put a short id of their own in front of every name, letters only or not ("ymmr-infinite-mage"). */
+const ID_PREFIX_SITES = ['comix.to'];
+
+/** The part of a slug that is the series' name: without the id some sites put in front of it. */
+export function nameSlug(domain: string, slug: string): string {
+  if (!ID_PREFIX_SITES.some((d) => domainMatches(domain, d))) return slug;
+  return slug.replace(/^[a-z0-9]{2,6}-(?=[a-z0-9])/, '');
 }
 
 function deslug(raw: string): string {
@@ -42,7 +55,8 @@ function deslug(raw: string): string {
   const slug = raw
     .replace(/^\d{6,}[-_]+/, '')
     .replace(/^(?=[a-z]*\d)[a-z0-9]{2,6}[-_](?=.*[a-z]{3})/, '')
-    .replace(/[-_]\d+$/, '');
+    .replace(/[-_]\d+$/, '')
+    .replace(HEX_TAIL, '');
   return slug.replace(/[-_]+/g, ' ').replace(/\b\p{L}/gu, (c) => c.toUpperCase()).trim();
 }
 
@@ -79,12 +93,9 @@ export function parseSeriesUrl(rawUrl: string, linkText?: string): ParsedChapter
   if (segs.length !== 2 || !SERIES_ROOTS.has(segs[0]) || ID_LIKE.test(segs[1]) || segs[1].length < 2) return null;
   const text = linkText?.replace(/\s+/g, ' ').replace(/\s+read (?:manga|manhwa|manhua) online.*$/i, '').trim() ?? '';
   const usable = text.length >= 2 && text.length <= 120 && !/^(read|continue|chapter|ch\.|remove|delete|bookmark)/i.test(text) && !BOT_WALL.test(text);
-  return {
-    domain: normalizeDomain(url.hostname),
-    slug: slugify(segs[1].replace(/^\d{6,}[-_]+/, '')),
-    chapter: 0,
-    titleGuess: usable ? text : deslug(segs[1]),
-  };
+  const domain = normalizeDomain(url.hostname);
+  const slug = slugify(segs[1].replace(/^\d{6,}[-_]+/, ''));
+  return { domain, slug, chapter: 0, titleGuess: usable ? text : deslug(nameSlug(domain, slug)) };
 }
 
 function valid(n: number): boolean {
@@ -122,7 +133,7 @@ export function parseChapterUrl(
         const chapter = parseFloat(m.groups.chapter.replace(/[-_]/, '.'));
         if (valid(chapter)) {
           const slug = slugify(m.groups.slug);
-          return { domain, slug, chapter, titleGuess: guessTitle(pageTitle, slug) };
+          return { domain, slug, chapter, titleGuess: guessTitle(pageTitle, nameSlug(domain, slug)) };
         }
       }
     } catch {
@@ -177,7 +188,7 @@ export function parseChapterUrl(
     slug = seg;
   }
   slug = slugify(slug);
-  const titleGuess = guessTitle(pageTitle, slug);
+  const titleGuess = guessTitle(pageTitle, nameSlug(domain, slug));
   if (!slug) slug = slugify(titleGuess);
   if (!slug) return null;
   return { domain, slug: slugify(slug), chapter, titleGuess };

@@ -46,7 +46,7 @@ export const KNOWN_SITES: KnownSite[] = [
  * the history, but old bookmarks on them still say which chapter you were on.
  */
 export const OLD_SITES = [
-  'mangafarm.com', 'mangajar.pro', 'mangajar.com', 'asurascans.com', 'asuratoon.com', 'asuracomics.com', 'asuracomics.gg',
+  'mangafarm.com', 'mangajar.pro', 'mangajar.com', 'asuratoon.com', 'asuracomics.com', 'asuracomics.gg',
   'asura.gg', 'flamescans.org', 'flamecomics.com', 'zeroscans.com', 'luminousscans.com', 'luminousscans.gg', '1stkissmanga.io',
   '1stkissmanga.me', 'mangakakalot.com', 'manganato.com', 'manganelo.com', 'readmanganato.com', 'chapmanganato.com', 'aquamanga.com',
   'manhuaes.com', 'mangatoto.com', 'bato.to', 'mangatx.com', 'isekaiscan.com', 'manga-raw.club', 'mangaowl.net', 'mangasee123.com',
